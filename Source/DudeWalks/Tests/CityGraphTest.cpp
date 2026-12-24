@@ -70,7 +70,7 @@ bool FCityGraphSameSeedIdentical::RunTest(const FString&)
         TestTrue(FString::Printf(TEXT("Node %d position identical"), i),
             A->Nodes[i].Position.Equals(B->Nodes[i].Position, 0.01f));
         TestEqual(FString::Printf(TEXT("Node %d type identical"), i),
-            A->Nodes[i].Type, B->Nodes[i].Type);
+            A->Nodes[i].DistrictType, B->Nodes[i].DistrictType);
     }
     // Bug #24: verify edge endpoints, not just count
     for (int32 i = 0; i < A->Edges.Num(); ++i)
@@ -153,7 +153,7 @@ bool FCityGraphAllDistrictTypes::RunTest(const FString&)
 {
     UCityGraphGenerator* Gen = MakeGen(12345, 20);
     Gen->Generate();
-    TestTrue(TEXT("All 9 district types present"), Gen->HasAllDistrictTypes());
+    TestTrue(TEXT("All 7 district types present"), Gen->HasAllDistrictTypes());
     return true;
 }
 
@@ -166,17 +166,17 @@ bool FCityGraphLandmarksExactlyOnce::RunTest(const FString&)
     UCityGraphGenerator* Gen = MakeGen();
     Gen->Generate();
 
-    TMap<EDistrictType, int32> Counts;
+    TMap<ELandmarkType, int32> Counts;
     for (const FCityNode& N : Gen->Nodes)
-        if (Gen->IsLandmarkType(N.Type))
-            Counts.FindOrAdd(N.Type)++;
+        if (N.LandmarkType != ELandmarkType::None)
+            Counts.FindOrAdd(N.LandmarkType)++;
 
-    const TArray<EDistrictType> LandmarkTypes = {
-        EDistrictType::CityCenter, EDistrictType::FireStation,
-        EDistrictType::Hospital,   EDistrictType::PoliceStation,
-        EDistrictType::Jail,
+    const TArray<ELandmarkType> LandmarkTypes = {
+        ELandmarkType::CityCenter, ELandmarkType::FireStation,
+        ELandmarkType::Hospital,   ELandmarkType::PoliceStation,
+        ELandmarkType::Jail,
     };
-    for (EDistrictType T : LandmarkTypes)
+    for (ELandmarkType T : LandmarkTypes)
         TestEqual(FString::Printf(TEXT("Landmark type %d appears exactly once"), (int32)T),
             Counts.FindRef(T), 1);
     return true;
@@ -290,14 +290,14 @@ bool FCityGraphNoLandmarkInWater::RunTest(const FString&)
     // Collect water node positions
     TArray<FVector2D> WaterPositions;
     for (const FCityNode& N : Gen->Nodes)
-        if (N.Type == EDistrictType::Water)
+        if (N.DistrictType == EDistrictType::Water)
             WaterPositions.Add(N.Position);
 
     // No landmark node should share a position with a water node
     const float OverlapRadius = 100.f; // 1m tolerance
     for (const FCityNode& N : Gen->Nodes)
     {
-        if (!Gen->IsLandmarkType(N.Type)) continue;
+        if (N.LandmarkType == ELandmarkType::None) continue;
         for (const FVector2D& WP : WaterPositions)
         {
             TestTrue(FString::Printf(TEXT("Landmark node %d not overlapping water"), N.Index),
@@ -515,7 +515,7 @@ bool FCityZoneTagsMatch::RunTest(const FString&)
     {
         UBoxComponent* Box = City->ZoneVolumes[i];
         if (!TestNotNull(FString::Printf(TEXT("Zone %d valid"), i), Box)) continue;
-        const FName ExpectedTag = ACityGraphActor::DistrictTypeToName(Nodes[i].Type);
+        const FName ExpectedTag = ACityGraphActor::DistrictTypeToName(Nodes[i].DistrictType);
         TestTrue(FString::Printf(TEXT("Zone %d tag is '%s'"), i, *ExpectedTag.ToString()),
             Box->ComponentTags.Contains(ExpectedTag));
     }
@@ -565,16 +565,16 @@ bool FCityLandmarkEachTypeOnce::RunTest(const FString&)
     ACityGraphActor* City = SpawnCity(W);
     if (!TestNotNull(TEXT("CityGraphActor spawned"), City)) return false;
 
-    TMap<EDistrictType, int32> Counts;
+    TMap<ELandmarkType, int32> Counts;
     for (const FLandmarkSpawnData& D : City->LandmarkData)
-        Counts.FindOrAdd(D.Type)++;
+        Counts.FindOrAdd(D.Landmark)++;
 
-    const TArray<EDistrictType> LandmarkTypes = {
-        EDistrictType::CityCenter, EDistrictType::FireStation,
-        EDistrictType::Hospital,   EDistrictType::PoliceStation,
-        EDistrictType::Jail,
+    const TArray<ELandmarkType> LandmarkTypes = {
+        ELandmarkType::CityCenter, ELandmarkType::FireStation,
+        ELandmarkType::Hospital,   ELandmarkType::PoliceStation,
+        ELandmarkType::Jail,
     };
-    for (EDistrictType T : LandmarkTypes)
+    for (ELandmarkType T : LandmarkTypes)
         TestEqual(FString::Printf(TEXT("Landmark type %d appears exactly once"), (int32)T),
             Counts.FindRef(T), 1);
 
@@ -605,7 +605,7 @@ bool FCityLandmarkNearNode::RunTest(const FString&)
                 break;
             }
         }
-        TestTrue(FString::Printf(TEXT("Landmark type %d is at a graph node"), (int32)Landmark.Type),
+        TestTrue(FString::Printf(TEXT("Landmark type %d is at a graph node"), (int32)Landmark.Landmark),
             bFoundNearNode);
     }
 
@@ -630,7 +630,7 @@ bool FCityWaterCountMatchesNodes::RunTest(const FString&)
 
     int32 WaterNodeCount = 0;
     for (const FCityNode& Node : City->GraphGenerator->Nodes)
-        if (Node.Type == EDistrictType::Water) ++WaterNodeCount;
+        if (Node.DistrictType == EDistrictType::Water) ++WaterNodeCount;
 
     TestEqual(TEXT("WaterNodePositions.Num() == water-typed node count"),
         City->WaterNodePositions.Num(), WaterNodeCount);
@@ -653,8 +653,8 @@ bool FCityWaterNoAdjacentNodes::RunTest(const FString&)
     const TArray<FCityNode>& Nodes = City->GraphGenerator->Nodes;
     for (const FCityEdge& Edge : City->GraphGenerator->Edges)
     {
-        const bool bBothWater = Nodes[Edge.NodeIndexA].Type == EDistrictType::Water
-                             && Nodes[Edge.NodeIndexB].Type == EDistrictType::Water;
+        const bool bBothWater = Nodes[Edge.NodeIndexA].DistrictType == EDistrictType::Water
+                             && Nodes[Edge.NodeIndexB].DistrictType == EDistrictType::Water;
         TestFalse(FString::Printf(TEXT("Edge %d-%d: both nodes are water (road through water)"),
             Edge.NodeIndexA, Edge.NodeIndexB), bBothWater);
     }
@@ -761,9 +761,9 @@ bool FCitySpawnNotWaterOrLandmark::RunTest(const FString&)
         return false;
     }
 
-    const EDistrictType SpawnType = City->GraphGenerator->Nodes[SpawnIdx].Type;
-    TestFalse(TEXT("Spawn node is not Water"),    SpawnType == EDistrictType::Water);
-    TestFalse(TEXT("Spawn node is not Landmark"), City->GraphGenerator->IsLandmarkType(SpawnType));
+    const FCityNode& SpawnNode = City->GraphGenerator->Nodes[SpawnIdx];
+    TestFalse(TEXT("Spawn node is not Water"),    SpawnNode.DistrictType == EDistrictType::Water);
+    TestFalse(TEXT("Spawn node is not Landmark"), SpawnNode.LandmarkType != ELandmarkType::None);
 
     City->Destroy();
     return true;
@@ -852,7 +852,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCitySpawnNotAtLandmark,
 
 bool FCitySpawnNotAtLandmark::RunTest(const FString&)
 {
-    // Bug #1: even with minimal NodeCount, spawn must not fall back to a Landmark node
     const TArray<int32> Seeds = { 0, 1, 42, 999, 12345, MAX_int32 };
     for (int32 S : Seeds)
     {
@@ -863,11 +862,363 @@ bool FCitySpawnNotAtLandmark::RunTest(const FString&)
         if (!TestTrue(FString::Printf(TEXT("Seed %d: spawn index valid"), S),
             Gen->Nodes.IsValidIndex(SpawnIdx))) continue;
 
-        const EDistrictType T = Gen->Nodes[SpawnIdx].Type;
+        const FCityNode& SpawnNode = Gen->Nodes[SpawnIdx];
         TestFalse(FString::Printf(TEXT("Seed %d: spawn is not Landmark"), S),
-            UCityGraphGenerator::IsLandmarkType(T));
+            SpawnNode.LandmarkType != ELandmarkType::None);
         TestFalse(FString::Printf(TEXT("Seed %d: spawn is not Water"), S),
-            T == EDistrictType::Water);
+            SpawnNode.DistrictType == EDistrictType::Water);
+    }
+    return true;
+}
+
+// =============================================================================
+// Scale — 200 nodes (Parameterized Seed Range)
+// Change SCALE_SEED_START / SCALE_SEED_END to cycle batches of 5
+// =============================================================================
+
+// ── Change these two constants to cycle through batches ──
+// Batch 1: 0-4,   Batch 2: 5-9,   Batch 3: 10-14,  ...  Batch 10: 45-49
+static const int32 SCALE_SEED_START = 0;
+static const int32 SCALE_SEED_END   = 4;
+// ──────────────────────────────────────────────────────────
+
+static UCityGraphGenerator* MakeGen200(int32 Seed)
+{
+    UCityGraphGenerator* Gen = NewObject<UCityGraphGenerator>(GetTransientPackage());
+    Gen->Seed      = Seed;
+    Gen->NodeCount = 200;
+    Gen->MapRadius = 50000.f;
+    return Gen;
+}
+
+static TArray<int32> MakeScaleSeedArray()
+{
+    TArray<int32> Result;
+    for (int32 S = SCALE_SEED_START; S <= SCALE_SEED_END; ++S)
+    {
+        Result.Add(S);
+    }
+    return Result;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_Scale_Connectivity,
+    "DudeWalks.CityGraph.Scale.200.Connectivity",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_Scale_Connectivity::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    bool bAllPass = true;
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+        if (!TestEqual(FString::Printf(TEXT("Seed %d: node count == 200"), S), Gen->Nodes.Num(), 200)) bAllPass = false;
+        if (!TestTrue(FString::Printf(TEXT("Seed %d: fully connected"), S), Gen->IsFullyConnected())) bAllPass = false;
+    }
+    return bAllPass;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_Scale_Degree,
+    "DudeWalks.CityGraph.Scale.200.NoDeadEnds",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_Scale_Degree::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+        for (const FCityNode& Node : Gen->Nodes)
+        {
+            const int32 Degree = Gen->GetNodeDegree(Node.Index);
+            TestTrue(FString::Printf(TEXT("Seed %d node %d: degree >= 2 (got %d)"), S, Node.Index, Degree),
+                Degree >= 2);
+        }
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_Scale_Edges,
+    "DudeWalks.CityGraph.Scale.200.EdgeStats",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_Scale_Edges::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+        const int32 TreeEdges = Gen->Nodes.Num() - 1;
+        TestTrue(FString::Printf(TEXT("Seed %d: has loops (%d edges > %d MST)"), S, Gen->Edges.Num(), TreeEdges),
+            Gen->Edges.Num() > TreeEdges);
+        const float EdgesPerNode = (float)Gen->Edges.Num() / Gen->Nodes.Num();
+        TestTrue(FString::Printf(TEXT("Seed %d: edges/node = %.2f (expect 2-8)"), S, EdgesPerNode),
+            EdgesPerNode >= 2.f && EdgesPerNode <= 8.f);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_Scale_Districts,
+    "DudeWalks.CityGraph.Scale.200.AllDistricts",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_Scale_Districts::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+        TestTrue(FString::Printf(TEXT("Seed %d: all district types present"), S),
+            Gen->HasAllDistrictTypes());
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_Scale_Spawn,
+    "DudeWalks.CityGraph.Scale.200.SpawnPoint",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_Scale_Spawn::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+        const int32 SpawnIdx = Gen->GetSpawnNodeIndex();
+        if (!TestTrue(FString::Printf(TEXT("Seed %d: spawn index valid"), S),
+            Gen->Nodes.IsValidIndex(SpawnIdx))) continue;
+        const FCityNode& SpawnNode = Gen->Nodes[SpawnIdx];
+        TestFalse(FString::Printf(TEXT("Seed %d: spawn not water"), S), SpawnNode.DistrictType == EDistrictType::Water);
+        TestFalse(FString::Printf(TEXT("Seed %d: spawn not landmark"), S), SpawnNode.LandmarkType != ELandmarkType::None);
+        const int32 Degree = Gen->GetNodeDegree(SpawnIdx);
+        TestTrue(FString::Printf(TEXT("Seed %d: spawn degree >= 2 (got %d)"), S, Degree), Degree >= 2);
+    }
+    return true;
+}
+
+// =============================================================================
+// Urbanization gradient — validates two-anchor core mechanism
+// =============================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_Urbanization_Range,
+    "DudeWalks.CityGraph.Scale.200.UrbanizationRange",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_Urbanization_Range::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+
+        float MinU = 1.f, MaxU = 0.f;
+        for (const FCityNode& Node : Gen->Nodes)
+        {
+            MinU = FMath::Min(MinU, Node.UrbanizationLevel);
+            MaxU = FMath::Max(MaxU, Node.UrbanizationLevel);
+        }
+        TestTrue(FString::Printf(TEXT("Seed %d: min urbanization < 0.2 (got %.3f)"), S, MinU), MinU < 0.2f);
+        TestTrue(FString::Printf(TEXT("Seed %d: max urbanization > 0.8 (got %.3f)"), S, MaxU), MaxU > 0.8f);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_Urbanization_AllBands,
+    "DudeWalks.CityGraph.Scale.200.AllUrbanizationBands",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_Urbanization_AllBands::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+
+        // Count nodes in each of the 5 urbanization bands (ignoring Park/Water)
+        int32 Bands[5] = {0, 0, 0, 0, 0};
+        for (const FCityNode& Node : Gen->Nodes)
+        {
+            const float U = Node.UrbanizationLevel;
+            if      (U < 0.20f) Bands[0]++;
+            else if (U < 0.40f) Bands[1]++;
+            else if (U < 0.60f) Bands[2]++;
+            else if (U < 0.80f) Bands[3]++;
+            else                Bands[4]++;
+        }
+        // Suburban band (U<0.20) is deliberately sparse due to variable MinSep — NJ open blocks
+        TestTrue(FString::Printf(TEXT("Seed %d band[0] suburban: >= 2 nodes (got %d)"), S, Bands[0]), Bands[0] >= 2);
+        TestTrue(FString::Printf(TEXT("Seed %d band[1] residential: >= 3 nodes (got %d)"), S, Bands[1]), Bands[1] >= 3);
+        for (int32 b = 2; b < 5; ++b)
+            TestTrue(FString::Printf(TEXT("Seed %d band[%d]: >= 5 nodes (got %d)"), S, b, Bands[b]),
+                Bands[b] >= 5);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_CityCenter_HighUrbanization,
+    "DudeWalks.CityGraph.Scale.200.CityCenterHighUrbanization",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_CityCenter_HighUrbanization::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+
+        for (const FCityNode& Node : Gen->Nodes)
+        {
+            if (Node.LandmarkType == ELandmarkType::CityCenter)
+                TestTrue(FString::Printf(TEXT("Seed %d: CityCenter U > 0.75 (got %.3f)"), S, Node.UrbanizationLevel),
+                    Node.UrbanizationLevel > 0.75f);
+            if (Node.LandmarkType == ELandmarkType::Jail)
+                TestTrue(FString::Printf(TEXT("Seed %d: Jail U < 0.25 (got %.3f)"), S, Node.UrbanizationLevel),
+                    Node.UrbanizationLevel < 0.25f);
+        }
+    }
+    return true;
+}
+
+// =============================================================================
+// Edge properties — validates DeriveEdgeProperties
+// =============================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_EdgeProperties_LengthSet,
+    "DudeWalks.CityGraph.Scale.200.EdgeLengthComputed",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_EdgeProperties_LengthSet::RunTest(const FString&)
+{
+    UCityGraphGenerator* Gen = MakeGen200(0);
+    Gen->Generate();
+
+    for (const FCityEdge& Edge : Gen->Edges)
+        TestTrue(FString::Printf(TEXT("Edge %d-%d: length > 0"), Edge.NodeIndexA, Edge.NodeIndexB),
+            Edge.Length > 0.f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_EdgeProperties_RoadClass,
+    "DudeWalks.CityGraph.Scale.200.EdgeRoadClassFromUrbanization",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_EdgeProperties_RoadClass::RunTest(const FString&)
+{
+    UCityGraphGenerator* Gen = MakeGen200(0);
+    Gen->Generate();
+
+    for (const FCityEdge& Edge : Gen->Edges)
+    {
+        const float UA   = Gen->Nodes[Edge.NodeIndexA].UrbanizationLevel;
+        const float UB   = Gen->Nodes[Edge.NodeIndexB].UrbanizationLevel;
+        const float AvgU = (UA + UB) * 0.5f;
+
+        // Highway edges must be VehicleOnly
+        if (Edge.RoadClass == ERoadClass::Highway)
+            TestEqual(FString::Printf(TEXT("Edge %d-%d: Highway is VehicleOnly"), Edge.NodeIndexA, Edge.NodeIndexB),
+                Edge.AccessClass, EAccessClass::VehicleOnly);
+
+        // High-U edges should not be Local
+        if (AvgU > 0.8f)
+            TestTrue(FString::Printf(TEXT("Edge %d-%d: high-U (%.2f) not Local"), Edge.NodeIndexA, Edge.NodeIndexB, AvgU),
+                Edge.RoadClass != ERoadClass::Local);
+
+        // Low-U organic edges should not be Highway — skip spine edges (Bottleneck flag)
+        const bool bSpineEdge = (Edge.EdgeFlags & (uint8)EEdgeFlags::Bottleneck) != 0;
+        if (AvgU < 0.35f && !bSpineEdge)
+            TestTrue(FString::Printf(TEXT("Edge %d-%d: low-U (%.2f) not Highway"), Edge.NodeIndexA, Edge.NodeIndexB, AvgU),
+                Edge.RoadClass != ERoadClass::Highway);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_AllLandmarks,
+    "DudeWalks.CityGraph.Scale.200.AllLandmarkTypes",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_AllLandmarks::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+        TestTrue(FString::Printf(TEXT("Seed %d: all 5 landmark types placed"), S),
+            Gen->HasAllLandmarkTypes());
+    }
+    return true;
+}
+
+// =============================================================================
+// Highway spine — validates BuildHighwaySpine
+// =============================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_HighwaySpine_Exists,
+    "DudeWalks.CityGraph.Scale.200.HighwaySpineExists",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_HighwaySpine_Exists::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+
+        int32 SpineEdges = 0;
+        bool bAllSpineVehicleOnly = true;
+        for (const FCityEdge& E : Gen->Edges)
+        {
+            if ((E.EdgeFlags & (uint8)EEdgeFlags::Bottleneck) == 0) continue;
+            ++SpineEdges;
+            if (E.RoadClass != ERoadClass::Highway || E.AccessClass != EAccessClass::VehicleOnly)
+                bAllSpineVehicleOnly = false;
+        }
+        TestTrue(FString::Printf(TEXT("Seed %d: highway spine has >= 3 edges (got %d)"), S, SpineEdges),
+            SpineEdges >= 3);
+        TestTrue(FString::Printf(TEXT("Seed %d: all spine edges are Highway+VehicleOnly"), S),
+            bAllSpineVehicleOnly);
+
+        // Exactly 1 Tunnel-flagged edge (the NJ/NYC chokepoint)
+        int32 TunnelEdges = 0;
+        for (const FCityEdge& E : Gen->Edges)
+            if ((E.EdgeFlags & (uint8)EEdgeFlags::Tunnel) != 0) ++TunnelEdges;
+        TestEqual(FString::Printf(TEXT("Seed %d: exactly 1 tunnel edge"), S), TunnelEdges, 1);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCityGraph200_DensityGradient,
+    "DudeWalks.CityGraph.Scale.200.UrbanDensityHigherThanSuburban",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FCityGraph200_DensityGradient::RunTest(const FString&)
+{
+    const TArray<int32> Seeds = MakeScaleSeedArray();
+    for (int32 S : Seeds)
+    {
+        UCityGraphGenerator* Gen = MakeGen200(S);
+        Gen->Generate();
+
+        // Count nodes within a fixed radius of each anchor
+        const float TestRadius = Gen->MapRadius * 0.25f;
+        int32 NearCity = 0, NearSuburb = 0;
+        for (const FCityNode& N : Gen->Nodes)
+        {
+            if (FVector2D::Distance(N.Position, Gen->CityAnchor) < TestRadius)    ++NearCity;
+            if (FVector2D::Distance(N.Position, Gen->SuburbanAnchor) < TestRadius) ++NearSuburb;
+        }
+        // Urban area should have significantly more nodes — variable MinSep creates real density difference
+        TestTrue(FString::Printf(TEXT("Seed %d: city zone (%d) > suburb zone (%d)"), S, NearCity, NearSuburb),
+            NearCity > NearSuburb);
     }
     return true;
 }

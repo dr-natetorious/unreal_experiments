@@ -88,17 +88,15 @@ void ACityGraphActor::DrawDebugCity(float Duration)
     {
         const FVector Loc = ActorOrigin + FVector(Node.Position.X, Node.Position.Y, 100.f);
         FColor Color = FColor::Silver;
-        switch (Node.Type)
+        switch (Node.DistrictType)
         {
-        case EDistrictType::Residential:   Color = FColor::Yellow;    break;
-        case EDistrictType::Commercial:    Color = FColor::Orange;    break;
-        case EDistrictType::Park:          Color = FColor::Green;     break;
-        case EDistrictType::Water:         Color = FColor::Cyan;      break;
-        case EDistrictType::CityCenter:    Color = FColor::White;     break;
-        case EDistrictType::FireStation:   Color = FColor::Red;       break;
-        case EDistrictType::Hospital:      Color = FColor(0,200,255); break;
-        case EDistrictType::PoliceStation: Color = FColor::Blue;      break;
-        case EDistrictType::Jail:          Color = FColor(128,0,128); break;
+        case EDistrictType::Suburban:    Color = FColor::Yellow;    break;
+        case EDistrictType::Residential: Color = FColor::Orange;    break;
+        case EDistrictType::Commercial:  Color = FColor(255, 200, 0); break;
+        case EDistrictType::DenseUrban:  Color = FColor(200, 100, 0); break;
+        case EDistrictType::UrbanCore:   Color = FColor::White;     break;
+        case EDistrictType::Park:        Color = FColor::Green;     break;
+        case EDistrictType::Water:       Color = FColor::Cyan;      break;
         default: break;
         }
         DrawDebugSphere(W, Loc, 400.f, 8, Color, false, Duration);
@@ -158,7 +156,7 @@ void ACityGraphActor::BuildZoneVolumes()
         Box->SetRelativeLocation(FVector(Node.Position.X, Node.Position.Y, 500.f));
         Box->SetBoxExtent(FVector(Extent, Extent, 500.f));
         Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Box->ComponentTags.Add(DistrictTypeToName(Node.Type));
+        Box->ComponentTags.Add(DistrictTypeToName(Node.DistrictType));
 
         ZoneVolumes.Add(Box);
     }
@@ -172,16 +170,17 @@ void ACityGraphActor::BuildLandmarks()
 
     for (const FCityNode& Node : GraphGenerator->Nodes)
     {
-        if (UCityGraphGenerator::IsLandmarkType(Node.Type))
+        if (Node.LandmarkType != ELandmarkType::None)
         {
             FLandmarkSpawnData Data;
             Data.Position = FVector(Node.Position.X, Node.Position.Y, 0.f);
-            Data.Type     = Node.Type;
+            Data.Landmark = Node.LandmarkType;
+            Data.District = Node.DistrictType;
             LandmarkData.Add(Data);
         }
 
         // Bug #26: store FVector (consistent with rest of system)
-        if (Node.Type == EDistrictType::Water)
+        if (Node.DistrictType == EDistrictType::Water)
             WaterNodePositions.Add(FVector(Node.Position.X, Node.Position.Y, 0.f));
     }
 }
@@ -213,15 +212,13 @@ FName ACityGraphActor::DistrictTypeToName(EDistrictType Type)
 {
     switch (Type)
     {
-    case EDistrictType::Residential:   return FName(TEXT("Residential"));
-    case EDistrictType::Commercial:    return FName(TEXT("Commercial"));
-    case EDistrictType::Park:          return FName(TEXT("Park"));
-    case EDistrictType::Water:         return FName(TEXT("Water"));
-    case EDistrictType::CityCenter:    return FName(TEXT("CityCenter"));
-    case EDistrictType::FireStation:   return FName(TEXT("FireStation"));
-    case EDistrictType::Hospital:      return FName(TEXT("Hospital"));
-    case EDistrictType::PoliceStation: return FName(TEXT("PoliceStation"));
-    case EDistrictType::Jail:          return FName(TEXT("Jail"));
-    default:                           return FName(TEXT("Unknown"));
+    case EDistrictType::Suburban:    return FName(TEXT("Suburban"));
+    case EDistrictType::Residential: return FName(TEXT("Residential"));
+    case EDistrictType::Commercial:  return FName(TEXT("Commercial"));
+    case EDistrictType::DenseUrban:  return FName(TEXT("DenseUrban"));
+    case EDistrictType::UrbanCore:   return FName(TEXT("UrbanCore"));
+    case EDistrictType::Park:        return FName(TEXT("Park"));
+    case EDistrictType::Water:       return FName(TEXT("Water"));
+    default:                         return FName(TEXT("Unknown"));
     }
 }

@@ -5,8 +5,7 @@
 			"path": "."
 		},
 		{
-			"name": "UE5",
-			"path": "/apps/git/UnrealEngine"
+			"path": "../ahujasid/blender-mcp"
 		}
 	],
 	"settings": {

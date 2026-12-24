@@ -10,4 +10,5 @@ export ANTHROPIC_BASE_URL="http://127.0.0.1:8080"
 export ANTHROPIC_AUTH_TOKEN="local-dev"
 export CLAUDE_CODE_DISABLE_THINKING=true
 
-claude --model qwen3.6-27b
+#claude --tools "Read,Bash,Write" --disable-slash-commands --model qwen3.6-27b "$@"
+claude --model qwen3.6-27b "$@"
